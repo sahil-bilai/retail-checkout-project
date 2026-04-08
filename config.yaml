@@ -1,0 +1,36 @@
+detector:
+  confidence: 0.35
+  device: ''
+  iou_threshold: 0.45
+  model: yolov8n.pt
+  person_class_id: 0
+output:
+  output_dir: output
+  plot_update_interval: 30
+  save_csv: true
+  save_plots: true
+  save_video: true
+  show_display: true
+queue:
+  entry_margin: 20
+  min_dwell_time: 0.5
+  smoothing_window: 10
+roi:
+  use_normalized: false
+  vertices:
+  - - 100
+    - 200
+  - - 540
+    - 200
+  - - 540
+    - 460
+  - - 100
+    - 460
+tracker:
+  iou_threshold: 0.3
+  max_age: 30
+  min_hits: 3
+video_path: data/mall_video.avi
+wait_time:
+  method: entry_exit
+  moving_average_window: 5

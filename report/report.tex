@@ -1,0 +1,381 @@
+% ----------
+% A LaTeX template for course project reports
+%
+% This template is modified from "Tech Report ala MIT AI Lab (1981)"
+%
+% ----------
+\documentclass[12pt, letterpaper, twoside]{article}
+\usepackage{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[english]{babel}
+\usepackage[runin]{abstract}
+\usepackage{titling}
+\usepackage{booktabs}
+\usepackage{fancyhdr}
+\usepackage{helvet}
+\usepackage{csquotes}
+\usepackage{graphicx}
+\usepackage{blindtext}
+\usepackage{parskip}
+\usepackage{etoolbox}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\titlespacing*{\section}{0pt}{1.2ex plus 0.3ex minus 0.2ex}{0.5ex plus 0.1ex}
+\titlespacing*{\subsection}{0pt}{0.8ex plus 0.2ex minus 0.1ex}{0.3ex plus 0.1ex}
+\input{preamble.tex}
+
+% ----------
+% Variables
+% ----------
+\title{\textbf{CSCI 4220U Computer Vision Course Project:\\Retail Checkout Analytics: Queue Length Estimation\\and Wait-Time Prediction Using Detection and Tracking}}
+\runningtitle{Retail Checkout Analytics}
+\author{Sahil Bilai}
+\runningauthor{Bilai}
+\affiliation{Ontario Tech University}
+\department{Faculty of Science, Computer Science}
+\memoid{Student ID: 100881460}
+\theyear{2026}
+\mydate{April 6, 2026}
+
+% ----------
+% actual document
+% ----------
+\begin{document}
+\maketitle
+
+\begin{abstract}
+    \noindent
+    Long checkout lines reduce customer satisfaction and lead to lost sales in retail
+    environments. This project presents a computer vision system that performs queue
+    length estimation and wait-time prediction from standard surveillance video using
+    person detection and multi-object tracking. The pipeline combines YOLOv8 for
+    person detection with the SORT algorithm for consistent identity assignment across
+    frames, a configurable polygon Region of Interest (ROI) for the checkout zone,
+    and entry-to-exit timestamp tracking for per-customer wait-time measurement.
+    Evaluated on a real-world convenience store CCTV clip (85 seconds, 2{,}576 frames),
+    the system detected 7 customer arrivals and completed wait-time measurements for
+    2 customers (mean wait: 21.0\,s, range: 11.7--30.4\,s). A negative queue growth
+    rate of $-0.032$\,people/s was observed, indicating the queue was being cleared
+    faster than it was forming. The full pipeline processes video at approximately
+    30\,FPS end-to-end on consumer CPU hardware without GPU acceleration.
+    \keywords{queue estimation, person detection, multi-object tracking, YOLOv8, SORT, retail analytics}
+\end{abstract}
+
+\vspace{2.5cm}
+\thispagestyle{firstpage}
+\pagebreak
+
+% ----------
+% End of first page
+% ----------
+\newgeometry{} % Redefine geometries (normal margins)
+
+% ============================================================
+\section{Introduction}
+\label{sec:intro}
+
+Retail businesses face a persistent operational challenge: managing checkout queues
+efficiently to minimise customer wait times and maximise throughput. Perceived wait
+time is one of the strongest drivers of customer dissatisfaction, with studies showing
+that queues longer than two to three minutes lead to measurably higher rates of
+cart abandonment and reduced return visits \cite{maister1985}. Traditional approaches
+such as manual observation or infrared people-counters are limited in scope --- they
+can count entries and exits but cannot identify individual customers, estimate time
+in queue, or measure the rate at which the queue is growing or shrinking.
+
+Computer vision offers a richer alternative by extracting per-person spatial and
+temporal information from surveillance cameras that are already deployed in most
+retail environments. A vision-based system can simultaneously report queue length,
+assign stable identities to customers as they move through the queue, compute
+individual wait times, and characterise the arrival and service dynamics of the
+checkout process --- all from a single camera feed with no additional hardware.
+
+This project proposes and implements a practical yet technically grounded
+system for checkout queue monitoring. The core pipeline consists of five stages:
+(1)~person detection using YOLOv8 \cite{ultralytics2023}, a state-of-the-art
+single-shot detector pre-trained on the COCO dataset;
+(2)~multi-object tracking using SORT \cite{bewley2016}, a lightweight tracker
+based on Kalman filtering and the Hungarian algorithm;
+(3)~ROI-based queue counting restricted to a user-defined polygon representing
+the checkout lane;
+(4)~wait-time estimation computed from per-customer entry and exit timestamps
+within the ROI;
+and (5)~trend analysis measuring arrival rate, service rate, and queue growth
+rate over sliding time windows.
+
+The system is evaluated on a real-world convenience store CCTV recording and
+is designed to run in real time on consumer hardware without GPU acceleration.
+
+% ============================================================
+\section{Related Work}
+\label{sec:related}
+
+\textbf{Person Detection.}
+Object detection underwent a step change with the introduction of single-shot
+detectors. The YOLO family \cite{redmon2016} unified region proposal and
+classification into a single network pass, achieving real-time performance.
+YOLOv8 \cite{ultralytics2023} is the current iteration, using an anchor-free
+head and an improved CSPDarknet backbone that raises COCO accuracy while
+maintaining throughput above 30\,FPS on modest hardware.
+Classical alternatives include HOG+SVM \cite{dalal2005}, which uses
+handcrafted histogram-of-oriented-gradient features and a linear SVM, and
+Faster R-CNN \cite{ren2015}, which introduces a region proposal network for
+higher accuracy at lower throughput.
+
+\textbf{Multi-Object Tracking.}
+SORT \cite{bewley2016} couples a Kalman filter for motion prediction with the
+Hungarian algorithm \cite{kuhn1955} for IoU-based data association. Despite
+its simplicity, SORT achieves competitive MOTA scores on MOT benchmarks.
+DeepSORT \cite{wojke2017} augments SORT with a deep re-identification embedding
+to reduce identity switches under occlusion. ByteTrack \cite{zhang2022} further
+improves recall by associating both high- and low-confidence detections in a
+two-stage matching step. We chose SORT for this project because checkout queues
+exhibit relatively low occlusion compared to general crowd scenes, and its
+simplicity makes tracking behaviour interpretable and easy to tune.
+
+\textbf{Queue and Crowd Monitoring.}
+Crowd counting in retail was formalised by Chen et al.\ \cite{chen2012}, who
+released the Mall Dataset --- surveillance footage from a shopping mall with
+ground-truth per-frame pedestrian counts. Density-estimation methods such as
+CSRNet \cite{zhang2016} regress a crowd density map using dilated convolutions,
+enabling counts in highly occluded scenarios. For structured checkout queues,
+detection and tracking are preferable because they provide individual trajectories
+and therefore wait times, which density maps cannot.
+Liciotti et al.\ \cite{liciotti2017} combine overhead RGB-D detection with
+occupancy grids for retail people tracking. Vinagre et al.\ \cite{vinagre2021}
+apply thermal imaging with deep learning to queue detection. Our approach uses
+standard visible-light CCTV to remain compatible with existing retail infrastructure.
+
+% ============================================================
+\section{Methodology}
+\label{sec:method}
+
+\textbf{System Overview.}
+The pipeline processes each video frame sequentially: detection produces
+bounding boxes; the tracker assigns consistent IDs; the queue analyser checks
+each ID against the ROI polygon and records timestamps; the visualiser writes
+the annotated frame and accumulates statistics.
+All parameters are controlled through a single YAML configuration file.
+
+\textbf{Person Detection.}
+We use YOLOv8-nano (\texttt{yolov8n.pt}) pre-trained on COCO \cite{lin2014},
+filtering for class~0 (\textit{person}) only, with a confidence threshold
+of~0.35 and NMS IoU threshold of~0.45. Each detection produces a bounding box
+$\mathbf{d} = [x_1, y_1, x_2, y_2, c] \in \mathbb{R}^5$ where $c$ is confidence.
+
+\textbf{Multi-Object Tracking with SORT.}
+SORT maintains a set of active tracks, each modelled by a Kalman filter with
+state vector
+$\mathbf{x} = [c_x, c_y, a, r, \dot{c}_x, \dot{c}_y, \dot{a}]^\top$,
+where $(c_x, c_y)$ is the bounding-box centre, $a$ is area, $r$ is aspect
+ratio, and the dotted terms are corresponding velocities under a
+constant-velocity motion model. At each frame, tracks are predicted forward,
+then associated with new detections using the Hungarian algorithm via the cost
+matrix $C_{ij} = 1 - \text{IoU}(\mathbf{d}_i, \hat{\mathbf{t}}_j)$.
+Matches with IoU~$< 0.3$ are rejected. Unmatched detections initialise new
+tracks; tracks missing for more than \texttt{max\_age}$= 30$ frames are deleted.
+A track must accumulate \texttt{min\_hits}$= 3$ consecutive detections before
+appearing in the confirmed output.
+
+\textbf{ROI Definition and Queue Counting.}
+The checkout zone is defined as a polygon $\mathcal{P}$ with vertices in pixel
+coordinates, specified interactively on the first frame or via the configuration
+file. The reference point for each tracked person is the bottom-centre of their
+bounding box $\mathbf{p}_i = \bigl(\frac{x_1+x_2}{2},\, y_2\bigr)$,
+approximating foot position for angled cameras.
+The instantaneous filtered queue count is:
+\begin{equation}
+  Q(t) = \sum_{i \in \mathcal{T}_t}
+    \mathbf{1}\!\left[\mathbf{p}_i^t \in \mathcal{P}
+    \;\wedge\; d_i^t \geq \tau_{\min}\right]
+\end{equation}
+where $d_i^t$ is track $i$'s accumulated dwell time and
+$\tau_{\min} = 0.5$\,s is the minimum dwell filter that excludes
+pass-through detections. A 10-frame temporal smoothing window is applied.
+
+\textbf{Wait-Time Estimation.}
+When a confirmed track exits the ROI having satisfied the dwell filter,
+its wait time is:
+\begin{equation}
+  w_i = \frac{f_{\text{exit}}^i - f_{\text{entry}}^i}{\text{FPS}}
+\end{equation}
+The estimated wait for a new arrival uses Little's Law \cite{little1961}:
+\begin{equation}
+  \hat{w}(t) = \frac{Q(t)}{\mu(t)}
+\end{equation}
+where $\mu(t)$ is the service rate computed from the inter-departure intervals
+of the most recent 10 exits.
+
+\textbf{Trend Analysis.}
+The queue growth rate is estimated by linear regression on the queue count
+series over a sliding 30-second window. Arrival rate $\lambda$ and service
+rate $\mu$ are each estimated from the spacing between the most recent
+10 events of the respective type.
+
+% ============================================================
+\section{Results}
+\label{sec:results}
+
+\textbf{Experimental Setup.}
+The system was evaluated on a real-world convenience store CCTV recording:
+85 seconds, 2{,}576 frames, 640$\times$480 resolution, 30.3\,FPS.
+The checkout ROI was defined interactively on the first frame, covering the
+customer-side area in front of the register and excluding the cashier's workspace.
+Configuration: YOLOv8-nano, confidence~0.35, SORT with
+\texttt{max\_age}$=30$ and \texttt{min\_hits}$=3$,
+minimum dwell time~0.5\,s, smoothing window~10 frames.
+
+\textbf{Queue Length and Flow Metrics.}
+Table~\ref{tab:results} summarises all quantitative results.
+The system detected 7 customer arrivals over the 85-second clip, of which
+5 departures were tracked and 2 produced complete wait-time measurements.
+The negative queue growth rate ($-0.032$\,people/s) correctly reflects
+the observed behaviour: the cashier was clearing customers faster than
+new ones were arriving, confirmed by the arrivals-vs-departures curve
+in Figure~\ref{fig:plots} (bottom-left).
+
+\begin{table}[H]
+\centering
+\caption{Pipeline results on the real-world convenience store CCTV clip.}
+\label{tab:results}
+\begin{tabular}{lc}
+\toprule
+\textbf{Metric} & \textbf{Value} \\
+\midrule
+Video duration              & 85 s \\
+Frames processed            & 2{,}576 \\
+Processing speed            & $\sim$30 FPS \\
+Total customer arrivals     & 7 \\
+Total departures tracked    & 5 \\
+Completed wait measurements & 2 \\
+Mean wait time              & 21.0 s \\
+Median wait time            & 21.0 s \\
+Minimum wait time           & 11.7 s \\
+Maximum wait time           & 30.4 s \\
+Std.\ deviation (wait)      & 9.4 s \\
+Peak queue length           & 2 \\
+Final queue length          & 1 \\
+Service rate $\mu$          & 0.070 people/s \\
+Arrival rate $\lambda$      & 0.122 people/s \\
+Queue growth rate $\dot{Q}$ & $-0.032$ people/s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Wait-Time Distribution.}
+Two complete wait times were measured: 11.7\,s and 30.4\,s (mean and median
+both 21.0\,s, std.\ 9.4\,s). The bimodal distribution visible in the
+wait-time histogram (Figure~\ref{fig:plots}, top-right) reflects two distinct
+service durations --- one customer with a small transaction and one with a
+larger one. Little's Law predicts $\hat{w} = 1/0.070 \approx 14.3$\,s for a
+new arrival at the observed service rate, consistent with the lower bound of
+the measured range.
+
+\textbf{Queue Growth Trend.}
+The queue length time series (Figure~\ref{fig:plots}, top-left) shows the
+queue peaking at 2 between approximately 15--25 seconds, fluctuating between
+1--2 through the middle, and declining toward the end of the clip. The
+300-frame moving-average trend (Figure~\ref{fig:plots}, bottom-right)
+confirms the gradual decline consistent with the measured growth rate
+of $-0.032$\,people/s.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{summary_plots.png}
+  \caption{Pipeline summary plots from the convenience store CCTV clip.
+           \textit{Top-left:} Queue length over time (raw and dwell-filtered counts).
+           \textit{Top-right:} Wait-time distribution (mean = median = 21.0\,s).
+           \textit{Bottom-left:} Cumulative arrivals (7) vs.\ departures (5).
+           \textit{Bottom-right:} Queue growth trend (300-frame moving average).}
+  \label{fig:plots}
+\end{figure}
+
+% ============================================================
+\section{Conclusions}
+\label{sec:conc}
+
+This project presented a computer vision pipeline for real-time retail checkout
+queue monitoring. By combining YOLOv8 person detection with SORT multi-object
+tracking, the system assigns consistent identities to customers, counts queue
+occupancy within a configurable ROI, and estimates individual wait times from
+entry-to-exit timestamps. On a real convenience store CCTV clip, the pipeline
+measured a mean customer wait time of 21.0\,s, a service rate of 0.070 customers
+per second, and correctly identified a negative queue growth rate indicating the
+queue was clearing. The system runs at $\sim$30\,FPS on consumer CPU hardware.
+
+The primary limitation is that only 2 of 7 arrivals produced complete wait-time
+measurements. This is caused by identity switches in the SORT tracker --- when
+a detection is missed for several frames, the track dies and re-spawns with a
+new ID, splitting one genuine wait into two short fragments that fall below the
+dwell-time filter. Replacing SORT with DeepSORT \cite{wojke2017} or ByteTrack
+\cite{zhang2022} would reduce identity switches through appearance-based
+re-identification. Additionally, careful ROI placement is essential: including
+the cashier's position inflates queue counts and distorts service-rate estimates,
+so the polygon must be restricted to the customer-side area only.
+
+Future work includes training a domain-adapted YOLOv8 model on retail checkout
+data, incorporating pose estimation to distinguish queuing customers from
+pass-through pedestrians, and adding multi-camera support for tracking across
+checkout lanes in larger stores.
+
+% Uncomment following to add an acknowledgement section
+% \section*{Acknowledgements}
+
+% ----------
+% Bibliography
+% ----------
+\clearpage
+\bibliography{./biblio.bib}
+\bibliographystyle{abbrv}
+
+\appendix
+
+\section{Configuration Parameters}
+\label{app:config}
+
+Table~\ref{tab:config} lists all configurable parameters and the values
+used in the experiments reported in Section~\ref{sec:results}.
+
+\begin{table}[H]
+\centering
+\caption{Full pipeline configuration for all experiments.}
+\label{tab:config}
+\begin{tabular}{lll}
+\toprule
+\textbf{Parameter} & \textbf{Value} & \textbf{Description} \\
+\midrule
+\texttt{model}              & \texttt{yolov8n.pt} & YOLOv8 variant \\
+\texttt{confidence}         & 0.35   & Detection confidence threshold \\
+\texttt{iou\_threshold}     & 0.45   & NMS IoU threshold \\
+\texttt{max\_age}           & 30     & Frames before track deletion \\
+\texttt{min\_hits}          & 3      & Hits to confirm a track \\
+\texttt{tracker\_iou}       & 0.3    & Association IoU threshold \\
+\texttt{min\_dwell\_time}   & 0.5\,s & Minimum ROI dwell to count \\
+\texttt{smoothing\_window}  & 10 fr. & Queue count smoothing \\
+\texttt{ma\_window}         & 5      & Wait-time moving average \\
+\texttt{growth\_window}     & 30\,s  & Trend regression window \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Running the Pipeline}
+\label{app:running}
+
+To reproduce the results:
+\begin{enumerate}[nosep]
+  \item Install dependencies: \texttt{pip install -r requirements.txt}
+  \item Place input video in the \texttt{data/} directory.
+  \item Run with interactive ROI selection:\\
+        \texttt{python main.py --video data/video.mp4 --select-roi}
+  \item All outputs are saved to \texttt{output/}:\\
+        annotated video, summary plots, and per-second CSV statistics.
+\end{enumerate}
+
+Source code: \textit{[insert repository link here]}
+
+\end{document}
+% ----------
