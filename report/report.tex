@@ -1,9 +1,3 @@
-% ----------
-% A LaTeX template for course project reports
-%
-% This template is modified from "Tech Report ala MIT AI Lab (1981)"
-%
-% ----------
 \documentclass[12pt, letterpaper, twoside]{article}
 \usepackage{geometry}
 \usepackage[utf8]{inputenc}
@@ -28,9 +22,6 @@
 \titlespacing*{\subsection}{0pt}{0.8ex plus 0.2ex minus 0.1ex}{0.3ex plus 0.1ex}
 \input{preamble.tex}
 
-% ----------
-% Variables
-% ----------
 \title{\textbf{CSCI 4220U Computer Vision Course Project:\\Retail Checkout Analytics: Queue Length Estimation\\and Wait-Time Prediction Using Detection and Tracking}}
 \runningtitle{Retail Checkout Analytics}
 \author{Sahil Bilai}
@@ -39,11 +30,8 @@
 \department{Faculty of Science, Computer Science}
 \memoid{Student ID: 100881460}
 \theyear{2026}
-\mydate{April 6, 2026}
+\mydate{April 10, 2026}
 
-% ----------
-% actual document
-% ----------
 \begin{document}
 \maketitle
 
@@ -69,12 +57,8 @@
 \thispagestyle{firstpage}
 \pagebreak
 
-% ----------
-% End of first page
-% ----------
-\newgeometry{} % Redefine geometries (normal margins)
+\newgeometry{}
 
-% ============================================================
 \section{Introduction}
 \label{sec:intro}
 
@@ -110,7 +94,6 @@ rate over sliding time windows.
 The system is evaluated on a real-world convenience store CCTV recording and
 is designed to run in real time on consumer hardware without GPU acceleration.
 
-% ============================================================
 \section{Related Work}
 \label{sec:related}
 
@@ -150,7 +133,6 @@ occupancy grids for retail people tracking. Vinagre et al.\ \cite{vinagre2021}
 apply thermal imaging with deep learning to queue detection. Our approach uses
 standard visible-light CCTV to remain compatible with existing retail infrastructure.
 
-% ============================================================
 \section{Methodology}
 \label{sec:method}
 
@@ -216,7 +198,6 @@ series over a sliding 30-second window. Arrival rate $\lambda$ and service
 rate $\mu$ are each estimated from the spacing between the most recent
 10 events of the respective type.
 
-% ============================================================
 \section{Results}
 \label{sec:results}
 
@@ -294,7 +275,6 @@ of $-0.032$\,people/s.
   \label{fig:plots}
 \end{figure}
 
-% ============================================================
 \section{Conclusions}
 \label{sec:conc}
 
@@ -322,12 +302,9 @@ data, incorporating pose estimation to distinguish queuing customers from
 pass-through pedestrians, and adding multi-camera support for tracking across
 checkout lanes in larger stores.
 
-% Uncomment following to add an acknowledgement section
-% \section*{Acknowledgements}
+The source code for this project is available at:
+\url{https://github.com/sahil-bilai/retail-checkout-project}
 
-% ----------
-% Bibliography
-% ----------
 \clearpage
 \bibliography{./biblio.bib}
 \bibliographystyle{abbrv}
@@ -375,7 +352,4 @@ To reproduce the results:
         annotated video, summary plots, and per-second CSV statistics.
 \end{enumerate}
 
-Source code: \textit{https://github.com/sahil-bilai/retail-checkout-project}
-
 \end{document}
-% ----------
