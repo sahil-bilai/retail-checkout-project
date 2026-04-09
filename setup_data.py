@@ -1,38 +1,14 @@
-"""
-Dataset Setup Script.
-
-Downloads and prepares the Mall Dataset for use with the
-Retail Checkout Analytics pipeline.
-
-The Mall Dataset:
-    Chen, K., Loy, C.C., Gong, S., Xiang, T. (2012).
-    Feature Mining for Localised Crowd Counting.
-    BMVC 2012.
-
-    - Surveillance camera footage from a shopping mall
-    - 2000 frames at 640x480 resolution
-    - Ground truth annotations for crowd counting
-    - Suitable for queue/crowd analysis research
-
-Usage:
-    python setup_data.py
-    python setup_data.py --output data/
-"""
-
 import argparse
 import os
 import sys
 import urllib.request
 import zipfile
-import shutil
 
 
-# Mall Dataset hosted mirrors (academic use)
 MALL_DATASET_URLS = [
     "https://personal.ie.cuhk.edu.hk/~ccloy/files/datasets/mall_dataset.zip",
 ]
 
-# Alternative: use a pre-recorded checkout video from a public source
 FALLBACK_INFO = """
 If the automatic download fails, you can manually set up data:
 
@@ -51,7 +27,6 @@ Option 3 — Convert frames to video (if you downloaded Mall Dataset frames):
 
 
 def download_file(url, dest_path):
-    """Download a file with progress reporting."""
     print(f"Downloading from: {url}")
     print(f"Saving to: {dest_path}")
 
@@ -66,7 +41,7 @@ def download_file(url, dest_path):
 
     try:
         urllib.request.urlretrieve(url, dest_path, reporthook=progress_hook)
-        print()  # Newline after progress
+        print()
         return True
     except Exception as e:
         print(f"\n  Download failed: {e}")
@@ -74,15 +49,9 @@ def download_file(url, dest_path):
 
 
 def convert_frames_to_video(frames_dir, output_path, fps=2.0):
-    """
-    Convert a directory of numbered PNG frames into a video file.
-
-    The Mall Dataset provides frames as seq_XXXXXX.jpg files.
-    """
     import cv2
     import glob
 
-    # Find frames
     patterns = ["*.jpg", "*.png", "*.jpeg"]
     frame_files = []
     for pat in patterns:
@@ -96,7 +65,6 @@ def convert_frames_to_video(frames_dir, output_path, fps=2.0):
 
     print(f"Found {len(frame_files)} frames in {frames_dir}")
 
-    # Read first frame for dimensions
     first = cv2.imread(frame_files[0])
     if first is None:
         print("Cannot read first frame.")
@@ -121,13 +89,6 @@ def convert_frames_to_video(frames_dir, output_path, fps=2.0):
 
 
 def create_sample_video(output_path, num_frames=300, fps=15.0):
-    """
-    Create a synthetic sample video with moving 'people' for testing.
-
-    This generates a simple overhead-view simulation with colored
-    rectangles moving through a defined region, allowing the full
-    pipeline to be tested without real footage.
-    """
     import cv2
     import numpy as np
 
@@ -135,7 +96,6 @@ def create_sample_video(output_path, num_frames=300, fps=15.0):
     fourcc = cv2.VideoWriter_fourcc(*'XVID')
     writer = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
 
-    # Simulate people as moving rectangles
     np.random.seed(42)
     num_people = 8
 
@@ -145,7 +105,6 @@ def create_sample_video(output_path, num_frames=300, fps=15.0):
             self.reset()
 
         def reset(self):
-            # Start from left or right edge
             side = np.random.choice(['left', 'right', 'top'])
             if side == 'left':
                 self.x = np.random.randint(-50, 0)
@@ -166,15 +125,12 @@ def create_sample_video(output_path, num_frames=300, fps=15.0):
             self.w = np.random.randint(30, 50)
             self.h = np.random.randint(60, 100)
             self.color = tuple(int(c) for c in np.random.randint(80, 220, 3))
-
-            # Some people will pause in the queue area
             self.will_queue = np.random.random() < 0.6
             self.queue_timer = 0
             self.queue_duration = np.random.randint(30, 120)
             self.queuing = False
 
         def update(self):
-            # Check if in queue zone (center area)
             in_queue_zone = (150 < self.x < 490 and 200 < self.y < 400)
 
             if self.will_queue and in_queue_zone and not self.queuing:
@@ -183,7 +139,6 @@ def create_sample_video(output_path, num_frames=300, fps=15.0):
 
             if self.queuing:
                 self.queue_timer += 1
-                # Slow down while queuing
                 self.x += self.vx * 0.05
                 self.y += self.vy * 0.05
                 if self.queue_timer > self.queue_duration:
@@ -193,7 +148,6 @@ def create_sample_video(output_path, num_frames=300, fps=15.0):
                 self.x += self.vx
                 self.y += self.vy
 
-            # Reset if out of bounds
             if (self.x > width + 100 or self.x < -100 or
                     self.y > height + 100 or self.y < -100):
                 self.reset()
@@ -205,39 +159,30 @@ def create_sample_video(output_path, num_frames=300, fps=15.0):
             y2 = min(height, int(self.y + self.h / 2))
             if x2 > x1 and y2 > y1:
                 cv2.rectangle(frame, (x1, y1), (x2, y2), self.color, -1)
-                # Head circle
                 head_y = max(0, y1 - 10)
                 cv2.circle(frame, (int(self.x), head_y), 12, self.color, -1)
 
     people = [SimPerson(i) for i in range(num_people)]
 
-    # Queue zone (ROI) coordinates
-    roi_pts = np.array([[100, 200], [540, 200], [540, 460], [100, 460]])
-
     print(f"Creating synthetic test video: {output_path}")
     print(f"  {num_frames} frames, {width}x{height} @ {fps} FPS")
 
     for frame_idx in range(num_frames):
-        # Background — simulate store floor
         frame = np.full((height, width, 3), (200, 195, 185), dtype=np.uint8)
 
-        # Draw floor tiles
         for tx in range(0, width, 80):
             cv2.line(frame, (tx, 0), (tx, height), (180, 175, 165), 1)
         for ty in range(0, height, 80):
             cv2.line(frame, (0, ty), (width, ty), (180, 175, 165), 1)
 
-        # Draw checkout counter (top area)
         cv2.rectangle(frame, (80, 160), (560, 195), (100, 80, 60), -1)
         cv2.putText(frame, "CHECKOUT", (230, 185),
                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
 
-        # Draw ROI zone indicator (subtle)
         overlay = frame.copy()
         cv2.rectangle(overlay, (100, 200), (540, 460), (200, 255, 200), -1)
         cv2.addWeighted(overlay, 0.15, frame, 0.85, 0, frame)
 
-        # Update and draw people
         for person in people:
             person.update()
             person.draw(frame)
@@ -252,16 +197,11 @@ def create_sample_video(output_path, num_frames=300, fps=15.0):
 
 def main():
     parser = argparse.ArgumentParser(description="Setup dataset for Retail Checkout Analytics")
-    parser.add_argument("--output", type=str, default="data",
-                        help="Output directory for data files")
-    parser.add_argument("--convert-frames", action="store_true",
-                        help="Convert Mall Dataset frames to video")
-    parser.add_argument("--frames-dir", type=str, default=None,
-                        help="Directory with Mall Dataset frames")
-    parser.add_argument("--synthetic", action="store_true",
-                        help="Create a synthetic test video")
-    parser.add_argument("--fps", type=float, default=2.0,
-                        help="FPS for converted/synthetic video")
+    parser.add_argument("--output", type=str, default="data")
+    parser.add_argument("--convert-frames", action="store_true")
+    parser.add_argument("--frames-dir", type=str, default=None)
+    parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument("--fps", type=float, default=2.0)
     args = parser.parse_args()
 
     os.makedirs(args.output, exist_ok=True)
@@ -276,7 +216,6 @@ def main():
     if args.convert_frames:
         frames_dir = args.frames_dir
         if frames_dir is None:
-            # Try common locations
             candidates = [
                 os.path.join(args.output, "mall_dataset", "frames"),
                 os.path.join(args.output, "frames"),
@@ -298,7 +237,6 @@ def main():
         print(f"  python main.py --video {output_path}")
         return
 
-    # Try to download Mall Dataset
     print("=" * 50)
     print("Retail Checkout Analytics — Data Setup")
     print("=" * 50)
@@ -319,7 +257,6 @@ def main():
                 zf.extractall(args.output)
             print("Dataset extracted.")
 
-            # Find frames directory
             frames_dir = None
             for root, dirs, files in os.walk(args.output):
                 jpg_files = [f for f in files if f.endswith(('.jpg', '.png'))]
@@ -336,7 +273,6 @@ def main():
                 print("Frames directory not found in extracted data.")
                 print("Try: python setup_data.py --convert-frames --frames-dir <path>")
 
-            # Clean up zip
             os.remove(zip_path)
 
         except zipfile.BadZipFile:

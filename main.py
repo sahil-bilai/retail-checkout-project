@@ -1,15 +1,3 @@
-"""
-Retail Checkout Analytics — Main Pipeline
-
-Processes a video through detection, tracking, ROI-based queue analysis,
-wait-time estimation, and trend analysis.
-
-Usage:
-    python main.py --video data/mall_video.avi
-    python main.py --video data/mall_video.avi --config config.yaml
-    python main.py --video data/mall_video.avi --select-roi
-"""
-
 import argparse
 import os
 import sys
@@ -31,28 +19,19 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description="Retail Checkout Analytics: Queue Estimation & Wait-Time Prediction"
     )
-    parser.add_argument("--video", type=str, default=None,
-                        help="Path to input video file")
-    parser.add_argument("--config", type=str, default="config.yaml",
-                        help="Path to configuration YAML")
-    parser.add_argument("--output", type=str, default=None,
-                        help="Output directory (overrides config)")
-    parser.add_argument("--select-roi", action="store_true",
-                        help="Interactively select the ROI on the first frame")
-    parser.add_argument("--no-display", action="store_true",
-                        help="Disable live display window")
-    parser.add_argument("--no-save-video", action="store_true",
-                        help="Skip saving the annotated output video")
+    parser.add_argument("--video", type=str, default=None)
+    parser.add_argument("--config", type=str, default="config.yaml")
+    parser.add_argument("--output", type=str, default=None)
+    parser.add_argument("--select-roi", action="store_true")
+    parser.add_argument("--no-display", action="store_true")
+    parser.add_argument("--no-save-video", action="store_true")
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
-
-    # Load configuration
     config = load_config(args.config)
 
-    # Determine video path
     video_path = args.video or config.get("video_path")
     if video_path is None or not os.path.exists(video_path):
         print(f"Error: Video file not found: {video_path}")
@@ -60,7 +39,6 @@ def main():
         print("specify a video with --video <path>")
         sys.exit(1)
 
-    # Video info
     vid_info = get_video_info(video_path)
     fps = vid_info["fps"]
     total_frames = vid_info["total_frames"]
@@ -70,13 +48,9 @@ def main():
           f"Duration: {format_time(vid_info['duration'])}, "
           f"Frames: {total_frames}")
 
-    # Output directory
     output_dir = args.output or config["output"]["output_dir"]
     os.makedirs(output_dir, exist_ok=True)
 
-    # ---- Initialize components ----
-
-    # 1. Person Detector
     det_cfg = config["detector"]
     detector = PersonDetector(
         model_name=det_cfg["model"],
@@ -84,20 +58,14 @@ def main():
         iou_threshold=det_cfg["iou_threshold"],
         device=det_cfg.get("device", "")
     )
-    print(f"Detector: YOLOv8 ({det_cfg['model']}), "
-          f"conf={det_cfg['confidence']}")
 
-    # 2. SORT Tracker
     trk_cfg = config["tracker"]
     tracker = SORTTracker(
         max_age=trk_cfg["max_age"],
         min_hits=trk_cfg["min_hits"],
         iou_threshold=trk_cfg["iou_threshold"]
     )
-    print(f"Tracker: SORT (max_age={trk_cfg['max_age']}, "
-          f"min_hits={trk_cfg['min_hits']})")
 
-    # 3. ROI Manager
     roi_manager = ROIManager()
     cap = cv2.VideoCapture(video_path)
 
@@ -119,10 +87,8 @@ def main():
             print(f"ROI loaded from config: {len(roi_cfg['vertices'])} vertices")
         else:
             print("Warning: No ROI defined. The entire frame will be used.")
-            roi_manager.set_roi([[0, 0], [width, 0],
-                                [width, height], [0, height]])
+            roi_manager.set_roi([[0, 0], [width, 0], [width, height], [0, height]])
 
-    # 4. Queue Analyzer
     q_cfg = config["queue"]
     wt_cfg = config["wait_time"]
     queue_analyzer = QueueAnalyzer(
@@ -133,10 +99,8 @@ def main():
         ma_window=wt_cfg["moving_average_window"]
     )
 
-    # 5. Visualizer
     visualizer = Visualizer(output_dir=output_dir, fps=fps)
 
-    # Video writer
     video_writer = None
     if config["output"]["save_video"] and not args.no_save_video:
         video_writer = visualizer.create_video_writer(width, height)
@@ -144,7 +108,6 @@ def main():
 
     show_display = config["output"]["show_display"] and not args.no_display
 
-    # ---- Main processing loop ----
     print("\nProcessing video...")
     frame_stats_list = []
     frame_num = 0
@@ -157,29 +120,20 @@ def main():
         if not ret:
             break
 
-        # Step 1: Detect people
         detections = detector.detect(frame)
-
-        # Step 2: Track detections
         tracks = tracker.update(detections)
-
-        # Step 3: Queue analysis
         queue_analyzer.update(tracks, frame_num)
 
-        # Step 4: Get people in ROI for visualization
         active_ids = set(int(t[4]) for t in tracks) if len(tracks) > 0 else set()
         people_in_roi = set(queue_analyzer.get_people_in_roi(active_ids))
 
-        # Step 5: Visualize
         annotated = visualizer.draw_frame(
             frame.copy(), tracks, roi_manager, queue_analyzer, people_in_roi
         )
 
-        # Write output video
         if video_writer is not None:
             video_writer.write(annotated)
 
-        # Show live display
         if show_display:
             cv2.imshow("Retail Checkout Analytics", annotated)
             key = cv2.waitKey(1) & 0xFF
@@ -187,9 +141,8 @@ def main():
                 print("\nUser requested quit.")
                 break
             elif key == ord('p'):
-                cv2.waitKey(0)  # Pause
+                cv2.waitKey(0)
 
-        # Collect stats periodically
         if frame_num % max(1, int(fps)) == 0:
             frame_stats_list.append(queue_analyzer.get_statistics())
 
@@ -203,25 +156,20 @@ def main():
     print(f"\nProcessed {frame_num} frames in {elapsed:.1f}s "
           f"({processing_fps:.1f} FPS)")
 
-    # Cleanup
     cap.release()
     if video_writer is not None:
         video_writer.release()
     if show_display:
         cv2.destroyAllWindows()
 
-    # ---- Generate outputs ----
     print("\nGenerating summary outputs...")
 
-    # Summary plots
     if config["output"]["save_plots"]:
         visualizer.save_summary_plots(queue_analyzer, frame_num)
 
-    # Statistics CSV
     if config["output"]["save_csv"]:
         visualizer.save_statistics_csv(frame_stats_list)
 
-    # Print final summary
     final_stats = queue_analyzer.get_statistics()
     print("\n" + "=" * 50)
     print("FINAL SUMMARY")

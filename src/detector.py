@@ -1,15 +1,3 @@
-"""
-Person Detection Module.
-
-Primary: YOLOv8 via Ultralytics (if installed).
-Fallback: HOG + SVM detector from OpenCV (always available).
-
-The fallback is scientifically valid — HOG+SVM [Dalal & Triggs, 2005]
-is a classic baseline and is explicitly listed as an alternative in the
-project abstract. Switch to YOLOv8 by running:
-    pip install ultralytics
-"""
-
 import numpy as np
 import cv2
 
@@ -21,22 +9,8 @@ except ImportError:
 
 
 class PersonDetector:
-    """
-    Person detector supporting YOLOv8 (primary) and HOG+SVM (fallback).
-
-    Automatically selects YOLOv8 if ultralytics is installed;
-    otherwise uses OpenCV's HOG descriptor with a pre-trained SVM.
-    """
-
     def __init__(self, model_name="yolov8n.pt", confidence=0.35,
                  iou_threshold=0.45, device=""):
-        """
-        Args:
-            model_name: YOLOv8 model variant (used if ultralytics available).
-            confidence: Detection confidence threshold.
-            iou_threshold: NMS IoU threshold.
-            device: Device string ("", "cpu", "cuda:0").
-        """
         self.confidence = confidence
         self.iou_threshold = iou_threshold
         self.device = device
@@ -52,27 +26,16 @@ class PersonDetector:
             print("[Detector] Using HOG+SVM (install 'ultralytics' for YOLOv8)")
 
     def detect(self, frame):
-        """
-        Detect people in a single frame.
-
-        Args:
-            frame: BGR image as numpy array (H, W, 3).
-
-        Returns:
-            detections: (N, 5) array of [x1, y1, x2, y2, confidence].
-        """
         if self.backend == "yolov8":
             return self._detect_yolo(frame)
-        else:
-            return self._detect_hog(frame)
+        return self._detect_hog(frame)
 
     def _detect_yolo(self, frame):
-        """YOLOv8 detection."""
         results = self.model(
             frame,
             conf=self.confidence,
             iou=self.iou_threshold,
-            classes=[0],   # person class
+            classes=[0],
             device=self.device,
             verbose=False
         )
@@ -87,13 +50,10 @@ class PersonDetector:
         return np.array(detections) if detections else np.empty((0, 5))
 
     def _detect_hog(self, frame):
-        """HOG + SVM detection using OpenCV's default people detector."""
         h, w = frame.shape[:2]
-        # Resize to speed up detection while keeping aspect ratio
         scale = min(1.0, 800.0 / max(h, w))
         small = cv2.resize(frame, (int(w * scale), int(h * scale)))
 
-        # Detect
         boxes, weights = self.hog.detectMultiScale(
             small,
             winStride=(8, 8),
@@ -105,7 +65,6 @@ class PersonDetector:
         if len(boxes) == 0:
             return np.empty((0, 5))
 
-        # Scale back to original frame coords and apply NMS
         detections = []
         for (bx, by, bw, bh), w_score in zip(boxes, weights):
             x1 = int(bx / scale)
@@ -116,13 +75,9 @@ class PersonDetector:
             detections.append([x1, y1, x2, y2, conf])
 
         detections = np.array(detections)
-
-        # Apply NMS
-        detections = self._nms(detections)
-        return detections
+        return self._nms(detections)
 
     def _nms(self, detections, iou_thresh=0.45):
-        """Simple NMS for HOG detections."""
         if len(detections) == 0:
             return detections
 
