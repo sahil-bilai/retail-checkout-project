@@ -2,8 +2,8 @@
 
 **Queue Length Estimation and Wait-Time Prediction Using Detection and Tracking**
 
-CSCI 4220U — Computer Vision | Ontario Tech University
-Sahil Bilai · Student ID: 100881460
+Computer Vision | Ontario Tech University
+Sahil Bilai
 
 ---
 
@@ -113,31 +113,6 @@ All parameters are in `config.yaml`:
 
 ---
 
-## Project Structure
-
-```
-retail-checkout-analytics/
-├── main.py                 # Main pipeline — run this
-├── setup_data.py           # Download dataset or generate synthetic video
-├── config.yaml             # All tunable parameters
-├── requirements.txt        # Python dependencies
-├── src/
-│   ├── detector.py         # YOLOv8 person detection (HOG+SVM fallback)
-│   ├── tracker.py          # SORT multi-object tracker (Kalman + Hungarian)
-│   ├── roi.py              # ROI polygon management
-│   ├── queue_analyzer.py   # Queue counting, wait-time, trend analysis
-│   ├── visualizer.py       # Annotated video output + plots + CSV
-│   └── utils.py            # Utility functions
-├── report/
-│   ├── report.tex          # LaTeX report (VCLab template)
-│   ├── preamble.tex        # Template preamble
-│   └── biblio.bib          # References
-├── data/                   # Input videos (not committed)
-└── output/                 # Results (not committed)
-```
-
----
-
 ## How It Works
 
 ```
@@ -171,10 +146,6 @@ The detector automatically uses YOLOv8 if `ultralytics` is installed, and falls 
 ```bash
 pip install ultralytics
 ```
-
-No other code changes needed.
-
----
 
 ## References
 
